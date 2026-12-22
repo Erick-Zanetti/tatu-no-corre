@@ -1,0 +1,17 @@
+{
+  "name": "tatu-no-corre",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Jogo de fuga em pixel art pelo Cerrado, num único arquivo HTML",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:browser": "node --test \"tests/browser/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
