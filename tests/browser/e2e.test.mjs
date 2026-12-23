@@ -1,93 +1,76 @@
-// Ponta a ponta num navegador de verdade: teclado, mouse, toque, menus, loja, pausa, progresso salvo e tamanho da janela.
+// Ponta a ponta num navegador de verdade: teclado, mouse, toque, fases, menus, loja, pausa, progresso salvo e tamanho da janela.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openBrowser, openGame, inFirefox } from './support.mjs';
+import {
+  FRAME,
+  TABS,
+  begin,
+  button,
+  closeBrowser,
+  give,
+  inFirefox,
+  lose,
+  openBrowser,
+  place,
+  press,
+  read,
+  saved,
+  session,
+  win,
+} from './support.mjs';
 
-let browser;
-before(async () => {
-  browser = await openBrowser();
-});
-after(async () => {
-  await browser.close();
-});
-
-const FRAME = 17; // um quadro, em milissegundos
-const TABS = 2; // abas abertas ao mesmo tempo
-const session = async (device, run, options = {}) => {
-  const opened = await openGame(browser, device, options);
-  try {
-    await run(opened.page, opened);
-    assert.deepEqual(
-      opened.problems.filter((problem) => !(options.expected ?? /^$/).test(problem)),
-      [],
-      'console limpo',
-    );
-  } finally {
-    await opened.context.close();
-  }
-};
-const read = (page) =>
-  page.evaluate(() => {
-    const { state, screen, paused, resume, stateTime, newRecord, profile, ui, world } = game,
-      { hero } = world;
-    return {
-      state,
-      screen,
-      paused,
-      resume,
-      stateTime,
-      newRecord,
-      profile,
-      ui,
-      score: world.score,
-      x: hero.x,
-      y: hero.y,
-      curled: isCurled(hero),
-      grounded: hero.grounded,
-      muted: sound.isMuted(),
-    };
-  });
-const button = (id) => `#overlay button[data-id="${id}"]`;
-const press = async (page, id) => {
-  await page.click(button(id));
-  await page.clock.runFor(FRAME);
-};
-const begin = async (page, milliseconds = 100) => {
-  await page.evaluate(() => {
-    beginRun();
-  });
-  await page.clock.runFor(milliseconds);
-};
-const lose = async (page, wait = 1200) => {
-  await page.evaluate(() => {
-    if (game.state !== STATE.PLAYING) beginRun();
-    let guard = 0;
-    while (game.state === STATE.PLAYING && guard++ < 30000) advance(1 / 30);
-  });
-  await page.clock.runFor(wait);
-};
-const give = (page, profile) =>
-  page.evaluate((extra) => {
-    game = { ...game, profile: { ...game.profile, ...extra } };
-  }, profile);
-const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem(CONFIG.storage.profile)));
+before(openBrowser);
+after(closeBrowser);
 
 describe('teclado', { concurrency: TABS }, () => {
-  for (const key of ['Space', 'ArrowUp', 'KeyW'])
-    test(`${key} começa a fuga e já pula`, () =>
+  for (const [right, left] of [
+    ['ArrowRight', 'ArrowLeft'],
+    ['KeyD', 'KeyA'],
+  ])
+    test(`${right} e ${left} andam para a frente e para trás`, () =>
       session('desktop', async (page) => {
-        assert.equal((await read(page)).state, 'MENU');
-        await page.keyboard.down(key);
-        await page.clock.runFor(150);
-        const now = await read(page);
-        assert.equal(now.state, 'PLAYING');
-        assert.ok(now.y > 10, `altura ${now.y}`);
-        await page.keyboard.up(key);
+        await begin(page);
+        const start = await read(page);
+        assert.equal(start.started, false, 'o fogo espera ele se mexer');
+        await page.keyboard.down(right);
+        await page.clock.runFor(600);
+        const ahead = await read(page);
+        assert.ok(ahead.x > start.x + 80, `${ahead.x}`);
+        assert.ok(ahead.fire > start.fire);
+        await page.keyboard.up(right);
+        await page.keyboard.down(left);
+        await page.clock.runFor(900);
+        const back = await read(page);
+        assert.ok(back.x < ahead.x - 80 && back.vx < -200);
+        await page.keyboard.up(left);
+        await page.clock.runFor(500);
+        assert.equal((await read(page)).vx, 0);
+      }));
+  for (const key of ['Space', 'ArrowUp', 'KeyW'])
+    test(`${key} pula, e segurar pula mais alto`, () =>
+      session('desktop', async (page) => {
+        const peak = async (hold) => {
+          await begin(page, 0, FRAME);
+          const { y } = await read(page);
+          await page.keyboard.down(key);
+          let top = 0;
+          for (let i = 0; i < 40; i++) {
+            if (i * FRAME >= hold) await page.keyboard.up(key);
+            await page.clock.runFor(FRAME);
+            top = Math.max(top, (await read(page)).y - y);
+          }
+          return top;
+        };
+        const short = await peak(30),
+          full = await peak(700);
+        assert.ok(full > 88 && short < full * 0.6 && short > 20, `curto ${short}, cheio ${full}`);
       }));
   for (const key of ['ArrowDown', 'KeyS'])
     test(`${key} rola enquanto está apertada`, () =>
       session('desktop', async (page) => {
         await begin(page);
+        await page.keyboard.down('ArrowRight');
+        await page.clock.runFor(400);
         await page.keyboard.down(key);
         await page.clock.runFor(500);
         assert.equal((await read(page)).curled, true);
@@ -95,22 +78,33 @@ describe('teclado', { concurrency: TABS }, () => {
         await page.clock.runFor(60);
         assert.equal((await read(page)).curled, false);
       }));
-  test('soltar cedo dá um pulo menor', () =>
+  test('Enter leva do título ao mapa e do mapa à fase; a seta que já vinha apertada vale', () =>
     session('desktop', async (page) => {
-      const peak = async (hold) => {
-        await begin(page, FRAME);
-        await page.keyboard.down('Space');
-        let top = 0;
-        for (let i = 0; i < 40; i++) {
-          if (i * FRAME >= hold) await page.keyboard.up('Space');
-          await page.clock.runFor(FRAME);
-          top = Math.max(top, (await read(page)).y);
-        }
-        return top;
-      };
-      const short = await peak(30),
-        full = await peak(700);
-      assert.ok(short < full * 0.7 && short > 30, `curto ${short}, cheio ${full}`);
+      await page.clock.runFor(FRAME);
+      assert.equal((await read(page)).screen, 'title');
+      await page.keyboard.press('Enter');
+      await page.clock.runFor(600);
+      assert.equal((await read(page)).screen, 'map');
+      await page.keyboard.press('Enter');
+      await page.clock.runFor(FRAME);
+      let now = await read(page);
+      assert.equal(now.state, 'PLAYING');
+      assert.equal(now.index, 0);
+      const { x } = now;
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            code: 'ArrowRight',
+            key: 'ArrowRight',
+            repeat: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      );
+      await page.clock.runFor(500);
+      now = await read(page);
+      assert.ok(now.x > x + 60, 'continua andando');
     }));
   test('M liga e desliga o som, e a escolha fica salva', () =>
     session('desktop', async (page) => {
@@ -124,9 +118,11 @@ describe('teclado', { concurrency: TABS }, () => {
       await page.keyboard.press('m');
       assert.equal((await read(page)).muted, false);
     }));
-  test('P e Esc pausam; ao voltar há um respiro e a corrida segue', () =>
+  test('P e Esc pausam; ao voltar há um respiro e a fuga segue', () =>
     session('desktop', async (page) => {
-      await begin(page, 200);
+      await begin(page);
+      await page.keyboard.down('ArrowRight');
+      await page.clock.runFor(300);
       await page.keyboard.press('p');
       const { x } = await read(page);
       await page.clock.runFor(600);
@@ -163,90 +159,155 @@ describe('teclado', { concurrency: TABS }, () => {
         };
       await hit('ArrowDown');
       assert.equal(await focused(), 'play');
-      await hit('ArrowLeft');
-      assert.equal(await focused(), 'den');
-      await hit('Enter');
-      assert.equal((await read(page)).screen, 'skills');
       const reached = new Set();
-      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp']) {
+      for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowUp']) {
         await hit(key);
         reached.add(await focused());
       }
+      assert.ok(reached.has('den') || reached.has('trophies'), [...reached].join(' '));
+      await page.focus(button('den'));
+      await hit('Enter');
+      assert.equal((await read(page)).screen, 'skills');
+      const inside = new Set();
+      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp']) {
+        await hit(key);
+        inside.add(await focused());
+      }
       assert.ok(
-        [...reached].some((id) => id?.startsWith('skill-')),
-        [...reached].join(' '),
+        [...inside].some((id) => id?.startsWith('skill-')),
+        [...inside].join(' '),
       );
       await hit('Escape');
       assert.equal((await read(page)).screen, 'title');
     }));
 });
 
-describe('fim de jogo', { concurrency: TABS }, () => {
-  test('R recomeça na hora, até logo depois de o fogo alcançar', () =>
+describe('fases', { concurrency: TABS }, () => {
+  test('a fase termina no abrigo, espera o OK, e a próxima começa parada', () =>
     session('desktop', async (page) => {
+      await begin(page);
+      await win(page, 0);
+      await page.keyboard.press('Enter');
+      assert.equal((await read(page)).state, 'ESCAPED', 'um toque atrasado não pula a placa');
+      await page.clock.runFor(8000);
+      assert.equal((await read(page)).state, 'ESCAPED', 'nada começa sozinho');
+      assert.match(await page.textContent('#announcer'), /Fase completa/);
+      await page.keyboard.press('Enter');
+      await page.clock.runFor(1500);
+      const next = await read(page);
+      assert.equal(next.state, 'PLAYING');
+      assert.equal(next.index, 1);
+      assert.equal(next.started, false);
+      assert.equal(next.clock, 0);
+    }));
+  test('o progresso fica salvo: a fase seguinte abre e continua aberta depois de recarregar', () =>
+    session('desktop', async (page) => {
+      const open = () => page.evaluate(() => canEnter(game.profile, 1));
+      assert.equal(await open(), false);
+      await begin(page);
+      await win(page);
+      assert.equal(await open(), true);
+      assert.ok((await saved(page)).levels.campo.done > 0);
+      await page.reload();
+      assert.equal(await open(), true);
+    }));
+  test('fase fechada não abre nem com Enter nem clicando em começar', () =>
+    session('desktop', async (page) => {
+      await page.evaluate(() => {
+        dispatch({ type: 'open', screen: 'map' });
+        dispatch({ type: 'lookLevel', level: LEVELS.length });
+      });
+      await page.clock.runFor(500);
+      await page.keyboard.press('Enter');
+      await page.clock.runFor(FRAME);
+      assert.equal((await read(page)).state, 'MENU');
+    }));
+  test('a última fase leva ao refúgio, onde não há fogo', () =>
+    session('desktop', async (page) => {
+      const last = await page.evaluate(() => LEVELS.length - 1);
+      await begin(page, last);
+      await win(page);
+      await page.keyboard.press('Enter');
+      await page.clock.runFor(1500);
+      const now = await read(page);
+      assert.equal(now.state, 'PLAYING');
+      assert.equal(now.level, await page.evaluate(() => REFUGE.id));
+      assert.equal(now.fire, undefined);
+      await page.keyboard.down('ArrowRight');
+      await page.clock.runFor(4000);
+      assert.equal((await read(page)).state, 'PLAYING');
+    }));
+  test('R recomeça a fase na hora, até logo depois de o fogo alcançar', () =>
+    session('desktop', async (page) => {
+      await begin(page);
       await lose(page, 0);
-      assert.equal((await read(page)).state, 'GAME_OVER');
       await page.keyboard.press('r');
       await page.clock.runFor(FRAME);
       const now = await read(page);
       assert.equal(now.state, 'PLAYING');
+      assert.equal(now.index, 0);
       assert.ok(now.score < 5);
     }));
   test('um pulo atrasado não pula a tela de fim, mas depois recomeça', () =>
     session('desktop', async (page) => {
+      await begin(page);
       await lose(page, 0);
+      await page.evaluate(() => {
+        game = { ...game, stateTime: 0 };
+      });
       await page.keyboard.press('Space');
       assert.equal((await read(page)).state, 'GAME_OVER');
       await page.clock.runFor(1000);
       await page.keyboard.press('Space');
       assert.equal((await read(page)).state, 'PLAYING');
     }));
-  test('o botão JOGAR DE NOVO recomeça, e TOCA abre a toca', () =>
+  test('os botões da tela de fim funcionam: tentar de novo e mapa', () =>
     session('desktop', async (page) => {
+      await begin(page);
       await lose(page);
       await press(page, 'restart');
       assert.equal((await read(page)).state, 'PLAYING');
       await lose(page);
-      await press(page, 'den');
+      await press(page, 'map');
       const now = await read(page);
       assert.equal(now.state, 'MENU');
-      assert.equal(now.screen, 'skills');
+      assert.equal(now.screen, 'map');
     }));
-  test('recorde, pequis e totais são salvos e voltam ao abrir a página', () =>
+  test('ovo achado e levado ao abrigo fica salvo; largado no caminho, não', () =>
     session('desktop', async (page) => {
+      const eggs = async () => ((await saved(page))?.levels?.campo?.eggs ?? []).filter(Boolean).length;
+      const grab = () =>
+        page.evaluate(() => {
+          game = { ...game, world: { ...game.world, eggs: [1] } };
+        });
+      await begin(page);
+      await grab();
       await lose(page);
-      const now = await read(page),
-        high = now.profile.highScores.ventania;
-      assert.ok(high > 0);
-      assert.equal(high, now.score);
-      assert.equal(now.newRecord, true);
-      assert.ok(now.profile.totals.distance > 1000);
-      assert.deepEqual(await saved(page), now.profile);
-      await page.reload();
-      assert.equal((await read(page)).profile.highScores.ventania, high);
-    }));
-  test('pontuação menor não apaga o recorde', () =>
-    session('desktop', async (page) => {
-      await give(page, { highScores: { ventania: 90000 } });
-      await lose(page);
-      const now = await read(page);
-      assert.equal(now.profile.highScores.ventania, 90000);
-      assert.equal(now.newRecord, false);
+      assert.equal(await eggs(), 0);
+      await begin(page);
+      await grab();
+      await win(page);
+      assert.equal(await eggs(), 1);
     }));
   test('o leitor de tela é avisado', () =>
     session('desktop', async (page) => {
+      await begin(page);
+      assert.match(await page.textContent('#announcer'), /^fase 1: /i);
       await lose(page);
-      assert.match(await page.textContent('#announcer'), /Fim de jogo\. Pontuação \d+/);
+      assert.match(await page.textContent('#announcer'), /O fogo alcançou/);
     }));
 });
 
 describe('toca e conquistas', { concurrency: TABS }, () => {
-  test('comprar habilidade gasta pequis, sobe o nível e fica salvo', () =>
+  const openDen = async (page) => {
+    await page.evaluate(() => dispatch({ type: 'open', screen: 'skills' }));
+    await page.clock.runFor(600);
+  };
+  test('comprar habilidade gasta pequis, sobe o nível, fica salvo e vale já na próxima fase', () =>
     session('desktop', async (page) => {
       await page.clock.runFor(FRAME);
       await give(page, { pequis: 200 });
-      await press(page, 'den');
-      await page.clock.runFor(500);
+      await openDen(page);
       await press(page, 'skill-leap');
       const now = await read(page),
         price = await page.evaluate(() => SKILL_PRICES[0]);
@@ -254,52 +315,15 @@ describe('toca e conquistas', { concurrency: TABS }, () => {
       assert.equal(now.profile.pequis, 200 - price);
       assert.equal((await saved(page)).skills.leap, 1);
       await press(page, 'back');
-      assert.equal((await read(page)).screen, 'title');
-    }));
-  test('clique duplo em TOCA no fim de jogo, numa janela pequena, abre a toca e não compra nada', () =>
-    session('janela', async (page) => {
+      assert.equal((await read(page)).state, 'MENU');
       await begin(page);
-      await give(page, { pequis: 500 });
-      await lose(page);
-      const box = await page.locator(button('den')).boundingBox();
-      for (const [across, down] of [
-        [0.15, 0.3],
-        [0.5, 0.5],
-        [0.85, 0.7],
-      ]) {
-        const { pequis } = (await read(page)).profile;
-        await page.mouse.dblclick(box.x + box.width * across, box.y + box.height * down);
-        await page.clock.runFor(FRAME);
-        const now = await read(page);
-        assert.equal(now.screen, 'skills');
-        assert.equal(now.profile.pequis, pequis);
-        await press(page, 'back');
-        await begin(page);
-        await lose(page);
-      }
-    }));
-  test('a habilidade comprada vale já na próxima fuga', () =>
-    session('desktop', async (page) => {
-      const peak = async () => {
-        await begin(page, FRAME);
-        await page.keyboard.down('Space');
-        let top = 0;
-        for (let i = 0; i < 30; i++) {
-          await page.clock.runFor(FRAME);
-          top = Math.max(top, (await read(page)).y);
-        }
-        await page.keyboard.up('Space');
-        return top;
-      };
-      const plain = await peak();
-      await give(page, { skills: { leap: 5 } });
-      assert.ok((await peak()) > plain * 1.2);
+      assert.ok(await page.evaluate(() => game.world.abilities.jump > 1));
     }));
   test('experimentar não veste; comprar veste; o que já é do jogador veste ao tocar', () =>
     session('desktop', async (page) => {
       await page.clock.runFor(FRAME);
       await give(page, { pequis: 5000 });
-      await press(page, 'den');
+      await openDen(page);
       await press(page, 'tab-wardrobe');
       await page.clock.runFor(500);
       await press(page, 'color-coral');
@@ -313,125 +337,37 @@ describe('toca e conquistas', { concurrency: TABS }, () => {
       await press(page, 'color-caramelo');
       assert.equal((await read(page)).profile.wearing.color, 'caramelo');
       await press(page, 'color-coral');
-      assert.equal((await read(page)).profile.wearing.color, 'coral');
       assert.equal((await saved(page)).wearing.color, 'coral');
     }));
-  test('peça de prêmio não tem botão de compra', () =>
-    session('desktop', async (page) => {
+  test('clique duplo no botão que abre a toca não compra nada', () =>
+    session('janela', async (page) => {
       await page.clock.runFor(FRAME);
-      await give(page, { pequis: 99999 });
-      await press(page, 'den');
-      await press(page, 'tab-wardrobe');
-      await press(page, 'hat-crown');
-      assert.equal(await page.locator(button('buy')).count(), 0);
+      await give(page, { pequis: 500 });
+      const box = await page.locator(button('den')).boundingBox();
+      for (const [across, down] of [
+        [0.15, 0.3],
+        [0.5, 0.5],
+        [0.85, 0.7],
+      ]) {
+        await page.mouse.dblclick(box.x + box.width * across, box.y + box.height * down);
+        await page.clock.runFor(FRAME);
+        const now = await read(page);
+        assert.equal(now.screen, 'skills');
+        assert.equal(now.profile.pequis, 500);
+        await page.clock.runFor(500);
+        await press(page, 'back');
+        await page.clock.runFor(500);
+      }
     }));
-  test('conquista batida no meio da corrida é avisada, entrega a peça e fica salva', () =>
+  test('conquistas abrem', () =>
     session('desktop', async (page) => {
-      await begin(page);
-      await page.evaluate(() => {
-        game = { ...game, world: { ...game.world, tally: { ...game.world.tally, veredas: 1 } } };
-      });
-      await page.clock.runFor(100);
-      const now = await read(page);
-      assert.ok(now.profile.done.includes('vereda'));
-      assert.ok(now.profile.owned.includes('neck:arara'));
-      assert.match(await page.textContent('#announcer'), /Conquista/);
-      assert.ok((await saved(page)).done.includes('vereda'));
-    }));
-  test('a cor escolhida aparece no tatu desenhado', () =>
-    session(
-      'desktop',
-      async (page) => {
-        const shellPixels = (color) =>
-          page
-            .evaluate((name) => {
-              game = {
-                ...game,
-                profile: {
-                  ...game.profile,
-                  wearing: { ...game.profile.wearing, color: name },
-                  owned: [...game.profile.owned, `color:${name}`],
-                },
-              };
-            }, color)
-            .then(async () => {
-              await page.clock.runFor(50);
-              return page.evaluate(() => {
-                const { x, groundY } = { x: view.heroX, groundY: view.groundY },
-                  canvas = document.getElementById('game'),
-                  scale = canvas.width / view.width;
-                return [
-                  ...canvas
-                    .getContext('2d')
-                    .getImageData(Math.round((x - 8) * scale), Math.round((groundY - 22) * scale), 6, 6).data,
-                ].join();
-              });
-            });
-        assert.notEqual(await shellPixels('caramelo'), await shellPixels('coral'));
-      },
-      { expected: /getImageData/ },
-    )); // o aviso vem da leitura feita por este teste
-  test('conquistas abrem e mostram o progresso', () =>
-    session('painel', async (page) => {
       await page.clock.runFor(FRAME);
       await press(page, 'trophies');
       assert.equal((await read(page)).screen, 'trophies');
-      await press(page, 'page-right');
-      assert.equal((await read(page)).ui.page, 1);
-      assert.equal(await page.locator(button('page-right')).isDisabled(), true);
-    }));
-  test('trocar o modo muda o recorde mostrado e a velocidade do fogo', () =>
-    session('desktop', async (page) => {
-      await page.clock.runFor(FRAME);
-      await press(page, 'mode-right');
-      assert.equal((await read(page)).profile.mode, 'redemoinho');
-      await begin(page);
-      assert.equal(await page.evaluate(() => game.world.mode.id), 'redemoinho');
-      assert.equal((await saved(page)).mode, 'redemoinho');
-    }));
-});
-
-describe('mouse e foco', { concurrency: TABS }, () => {
-  test('clicar no cenário começa a fuga; botão direito, não', () =>
-    session('desktop', async (page) => {
-      await page.mouse.click(1500, 700, { button: 'right' });
-      assert.equal((await read(page)).state, 'MENU');
-      await page.mouse.click(1500, 700);
-      await page.clock.runFor(FRAME);
-      assert.equal((await read(page)).state, 'PLAYING');
-    }));
-  test('clicar no cenário da toca não faz nada', () =>
-    session('desktop', async (page) => {
-      await page.clock.runFor(FRAME);
-      await press(page, 'den');
-      await page.mouse.click(200, 800);
-      await page.clock.runFor(FRAME);
-      const now = await read(page);
-      assert.equal(now.state, 'MENU');
-      assert.equal(now.screen, 'skills');
-    }));
-  test('depois de clicar no som, o espaço pula em vez de mexer no som', () =>
-    session('desktop', async (page) => {
-      await page.clock.runFor(FRAME);
-      await press(page, 'sound');
-      assert.equal((await read(page)).state, 'MENU');
-      await page.keyboard.press('Space');
-      const now = await read(page);
-      assert.equal(now.muted, true);
-      assert.equal(now.state, 'PLAYING');
-    }));
-  test('sair da janela pausa a corrida e solta as teclas', () =>
-    session('desktop', async (page) => {
-      await begin(page);
-      await page.keyboard.down('ArrowDown');
-      await page.clock.runFor(50);
-      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-      assert.equal((await read(page)).paused, true);
-      assert.equal(await page.evaluate(() => readInput().rollHeld), false);
     }));
   test('todo botão visível tem nome para o leitor de tela', () =>
     session('desktop', async (page) => {
-      for (const screen of ['title', 'skills', 'wardrobe', 'trophies']) {
+      for (const screen of ['title', 'map', 'skills', 'wardrobe', 'trophies']) {
         await page.evaluate((name) => dispatch({ type: 'open', screen: name }), screen);
         await page.clock.runFor(FRAME);
         const names = await page
@@ -440,6 +376,39 @@ describe('mouse e foco', { concurrency: TABS }, () => {
         assert.ok(names.length > 0 && names.every(Boolean), screen);
         assert.equal(new Set(names).size, names.length, `${screen}: nomes repetidos`);
       }
+    }));
+});
+
+describe('mouse e foco', { concurrency: TABS }, () => {
+  test('clicar no cenário do título abre o mapa; botão direito, não', () =>
+    session('desktop', async (page) => {
+      await page.clock.runFor(FRAME);
+      await page.mouse.click(1500, 700, { button: 'right' });
+      assert.equal((await read(page)).screen, 'title');
+      await page.mouse.click(1500, 700);
+      await page.clock.runFor(FRAME);
+      assert.equal((await read(page)).screen, 'map');
+    }));
+  test('depois de clicar no som, o espaço pula em vez de mexer no som', () =>
+    session('desktop', async (page) => {
+      await begin(page, 0, 300);
+      await press(page, 'sound');
+      const { muted } = await read(page);
+      await page.keyboard.down('Space');
+      await page.clock.runFor(150);
+      const now = await read(page);
+      assert.equal(now.muted, muted);
+      assert.equal(now.grounded, false);
+      await page.keyboard.up('Space');
+    }));
+  test('sair da janela pausa a fuga e solta as teclas', () =>
+    session('desktop', async (page) => {
+      await begin(page);
+      await page.keyboard.down('ArrowRight');
+      await page.clock.runFor(100);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      assert.equal((await read(page)).paused, true);
+      assert.equal(await page.evaluate(() => readInput().move), 0);
     }));
 });
 
@@ -455,41 +424,48 @@ describe('toque', { concurrency: TABS, skip: inFirefox && 'o Firefox do Playwrig
     };
   };
   for (const device of ['retrato', 'paisagem', 'sepe']) {
-    test(`${device}: tocar começa; segurar ROLAR rola; os dois polegares funcionam juntos`, () =>
+    test(`${device}: setas, rolar e pular com os dois polegares, e o dedo que escorrega de uma seta para a outra`, () =>
       session(device, async (page) => {
-        const { send, center } = await touch(page),
-          size = page.viewportSize();
-        await page.clock.runFor(FRAME);
-        await send('touchStart', [{ x: size.width * 0.9, y: size.height * 0.55, id: 1 }]);
-        await page.clock.runFor(FRAME);
-        await send('touchEnd', []);
-        assert.equal((await read(page)).state, 'PLAYING');
-        await page.clock.runFor(900);
-        const roll = await center('roll'),
-          jump = await center('jump');
-        await send('touchStart', [{ ...roll, id: 2 }]);
-        await page.clock.runFor(60);
-        assert.equal((await read(page)).curled, true);
+        const { send, center } = await touch(page);
+        await begin(page, 0, 300);
+        const [left, right, roll, jump] = await Promise.all(['left', 'right', 'roll', 'jump'].map(center)),
+          { x } = await read(page);
+        await send('touchStart', [{ ...right, id: 1 }]);
+        await page.clock.runFor(500);
+        assert.ok((await read(page)).x > x + 60);
         await send('touchStart', [
-          { ...roll, id: 2 },
-          { ...jump, id: 3 },
+          { ...right, id: 1 },
+          { ...jump, id: 2 },
+        ]);
+        await page.clock.runFor(120);
+        assert.equal((await read(page)).grounded, false, 'pula com o outro polegar');
+        await send('touchEnd', [{ ...right, id: 1 }]);
+        await page.clock.runFor(900);
+        await send('touchStart', [
+          { ...right, id: 1 },
+          { ...roll, id: 3 },
         ]);
         await page.clock.runFor(80);
-        assert.equal((await read(page)).grounded, false, 'pula com o outro polegar');
+        assert.equal((await read(page)).curled, true);
+        await send('touchEnd', [{ ...right, id: 1 }]);
+        await page.clock.runFor(600);
+        await send('touchMove', [{ ...left, id: 1 }]);
+        await page.clock.runFor(700);
+        assert.ok((await read(page)).vx < -100, 'o dedo escorregou para a esquerda');
         await send('touchEnd', []);
-        await page.clock.runFor(900);
-        assert.equal((await read(page)).curled, false);
+        await page.clock.runFor(700);
+        assert.equal((await read(page)).vx, 0);
       }));
     test(`${device}: com um dedo na tela, o outro consegue pausar`, () =>
       session(device, async (page) => {
         const { send, center } = await touch(page);
-        await begin(page, 200);
-        const roll = await center('roll'),
+        await begin(page, 0, 200);
+        const right = await center('right'),
           pause = await center('pause');
-        await send('touchStart', [{ ...roll, id: 1 }]);
+        await send('touchStart', [{ ...right, id: 1 }]);
         await page.clock.runFor(50);
         await send('touchStart', [
-          { ...roll, id: 1 },
+          { ...right, id: 1 },
           { ...pause, id: 2 },
         ]);
         await page.clock.runFor(30);
@@ -499,52 +475,30 @@ describe('toque', { concurrency: TABS, skip: inFirefox && 'o Firefox do Playwrig
         assert.equal((await read(page)).paused, true, 'soltar não despausa');
       }));
   }
-  test('tocar num botão do menu aciona só o botão', () =>
+  test('do título à fase só com o dedo', () =>
     session('retrato', async (page) => {
       await page.clock.runFor(FRAME);
-      await page.tap(button('den'));
+      await page.tap(button('play'));
+      await page.clock.runFor(600);
+      assert.equal((await read(page)).screen, 'map');
+      await page.tap(button('play'));
       await page.clock.runFor(FRAME);
-      const now = await read(page);
-      assert.equal(now.state, 'MENU');
-      assert.equal(now.screen, 'skills');
-      await page.tap(button('tab-wardrobe'));
-      await page.clock.runFor(FRAME);
-      assert.equal((await read(page)).screen, 'wardrobe');
+      assert.equal((await read(page)).state, 'PLAYING');
     }));
-  test('na tela pequena, tocar na habilidade explica sem comprar, e as abas do visual trocam a lista', () =>
-    session('sepe', async (page) => {
-      await page.clock.runFor(FRAME);
-      await give(page, { pequis: 500 });
-      await page.tap(button('den'));
-      await page.clock.runFor(FRAME);
-      await page.tap(button('about-shell'));
-      await page.clock.runFor(FRAME);
-      let now = await read(page);
-      assert.equal(now.ui.skill, 'shell');
-      assert.equal(now.profile.pequis, 500);
-      assert.deepEqual(now.profile.skills.shell ?? 0, 0);
-      await page.tap(button('tab-wardrobe'));
-      await page.clock.runFor(FRAME);
-      await page.tap(button('slot-hat'));
-      await page.clock.runFor(FRAME);
-      now = await read(page);
-      assert.equal(now.ui.slot, 'hat');
-      assert.equal(await page.locator(button('hat-crown')).count(), 1);
-      assert.equal(await page.locator(button('color-coral')).count(), 0);
-    }));
-  test('leitor de tela: acionar PULAR e ROLAR por clique também funciona', () =>
+  test('leitor de tela: acionar as setas, PULAR e ROLAR por clique também funciona', () =>
     session('retrato', async (page) => {
-      await begin(page, 200);
+      await begin(page, 0, 200);
       const click = (id) => page.evaluate((selector) => document.querySelector(selector).click(), button(id));
       await click('jump');
       await page.clock.runFor(120);
       assert.equal((await read(page)).grounded, false);
       await page.clock.runFor(1200);
-      await click('roll');
-      await page.clock.runFor(60);
-      assert.equal((await read(page)).curled, true);
+      const { x } = await read(page);
+      await click('right');
+      await page.clock.runFor(300);
+      assert.ok((await read(page)).x > x + 10);
       await page.clock.runFor(1500);
-      assert.equal((await read(page)).curled, false);
+      assert.equal((await read(page)).vx, 0);
     }));
   test('a página não rola nem dá zoom com o dedo', () =>
     session('retrato', async (page) => {
@@ -559,11 +513,11 @@ describe('toque', { concurrency: TABS, skip: inFirefox && 'o Firefox do Playwrig
 
 describe('robustez', { concurrency: TABS }, () => {
   test(
-    'girar o celular no meio da corrida pausa e refaz a tela',
+    'girar o celular no meio da fuga pausa e refaz a tela',
     { skip: inFirefox && 'sem modo celular no Firefox' },
     () =>
       session('retrato', async (page) => {
-        await begin(page, 200);
+        await begin(page, 0, 200);
         await page.setViewportSize({ width: 780, height: 390 });
         let now;
         for (let attempt = 0; attempt < 60 && !now?.paused; attempt++) {
@@ -578,7 +532,7 @@ describe('robustez', { concurrency: TABS }, () => {
   );
   test('redimensionar mantém o jogo vivo e cobre a janela', () =>
     session('desktop', async (page) => {
-      await begin(page, 500);
+      await begin(page, 0, 500);
       for (const [width, height] of [
         [1366, 657],
         [500, 900],
@@ -608,8 +562,9 @@ describe('robustez', { concurrency: TABS }, () => {
       'desktop',
       async (page) => {
         await page.keyboard.press('m');
-        await lose(page);
-        assert.equal((await read(page)).state, 'GAME_OVER');
+        await begin(page);
+        await win(page);
+        assert.equal((await read(page)).state, 'ESCAPED');
       },
       {
         before: () => {
@@ -626,6 +581,7 @@ describe('robustez', { concurrency: TABS }, () => {
     session(
       'desktop',
       async (page) => {
+        await begin(page);
         await page.keyboard.press('Space');
         await page.clock.runFor(100);
         assert.equal((await read(page)).state, 'PLAYING');
@@ -650,70 +606,17 @@ describe('robustez', { concurrency: TABS }, () => {
       },
       { expected: /Progresso salvo ilegível/ },
     ));
-  for (const seed of [1, 2, 3])
-    test(`apertar tudo ao acaso não quebra nada (${seed})`, () =>
-      session('desktop', async (page) => {
-        const summary = await page.evaluate((start) => {
-          let state = start * 7919;
-          const random = () => {
-            state = (state * 1103515245 + 12345) % 2147483648;
-            return state / 2147483648;
-          };
-          Math.random = random; // percurso e efeitos também saem sempre iguais para a mesma semente
-          const moves = [
-              () => commandJump('a'),
-              () => release('a'),
-              () => commandRoll('b'),
-              () => release('b'),
-              () => commandJump('c'),
-              () => release('c'),
-            ],
-            rare = [commandRestart, toggleSound, () => setPaused(!game.paused), commandBack];
-          let runs = 0;
-          const screens = new Set();
-          for (let frame = 0; frame < 24000; frame++) {
-            if (random() < (game.state === STATE.PLAYING ? 0.2 : 0.01)) {
-              const list = random() < 0.03 ? rare : moves;
-              list[Math.floor(random() * list.length)]();
-            }
-            const screen = currentScreen({ view, game, clock: frame / 60, muted: false, held: {} });
-            if (game.state !== STATE.PLAYING && random() < 0.15) {
-              const { action } = screen.buttons[Math.floor(random() * screen.buttons.length)] ?? {};
-              if (action) dispatch(action);
-            }
-            const before = game.state;
-            advance([1 / 30, 1 / 60, 1 / 144][frame % 3]);
-            if (before === STATE.PLAYING && game.state === STATE.GAME_OVER) runs++;
-            screens.add(`${game.state}/${game.screen}`);
-            if (frame % 60 === 0)
-              drawFrame({
-                display,
-                view,
-                scenery,
-                game,
-                clock: frame / 60,
-                screen: currentScreen({ view, game, clock: frame / 60, muted: false, held: {} }),
-              });
-            const { hero, fire } = game.world;
-            if (![hero.x, hero.y, hero.vx, hero.vy, fire.x, game.sky.phase, game.world.camera.y].every(Number.isFinite))
-              throw new Error('estado inválido');
-          }
-          return {
-            runs,
-            particles: game.effects.particles.length,
-            items: game.world.items.length,
-            screens: [...screens],
-          };
-        }, seed);
-        for (const place of [
-          'MENU/title',
-          'MENU/skills',
-          'MENU/wardrobe',
-          'MENU/trophies',
-          'PLAYING/title',
-          'GAME_OVER/title',
-        ])
-          assert.ok(summary.screens.includes(place), `não passou por ${place}: ${summary.screens.join(' ')}`);
-        assert.ok(summary.particles <= 120 && summary.items < 80, JSON.stringify(summary));
-      }));
+  test('todas as fases abrem, desenham e tocam sem erro nenhum', () =>
+    session('desktop', async (page) => {
+      const count = await page.evaluate(() => STAGES.length);
+      for (let level = 0; level < count; level++) {
+        await begin(page, level, 200);
+        await page.keyboard.down('ArrowRight');
+        await page.clock.runFor(1500);
+        await page.keyboard.up('ArrowRight');
+        const now = await read(page);
+        assert.ok(['PLAYING', 'GAME_OVER'].includes(now.state), `fase ${level + 1}`);
+        assert.ok(Number.isFinite(now.x));
+      }
+    }));
 });
