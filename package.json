@@ -1,10 +1,11 @@
 {
   "name": "tatu-no-corre",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Jogo de fuga em pixel art pelo Cerrado, num único arquivo HTML",
+  "description": "Jogo de fuga e exploração em pixel art pelo Cerrado, num único arquivo HTML",
   "type": "module",
   "scripts": {
+    "build": "node tools/build.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
     "test:browser": "node --test \"tests/browser/*.test.mjs\""
   },

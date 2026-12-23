@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tatu no Corre</title>
+<meta name="description" content="Aventura em pixel art: um tatu-bola foge da queimada por dez lugares do Cerrado, cada um com seus caminhos e três ovos escondidos.">
+<meta id="theme-color" name="theme-color" content="#2b8fc4">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #2b8fc4; }
+
+  #stage {
+    position: fixed; inset: 0; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    /* lidas pelo jogo para o placar não ficar embaixo do entalhe do celular */
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+
+  /* A imagem é pequena e ampliada em pixels inteiros: nada de suavizar */
+  #game { position: absolute; top: 0; left: 0; display: block; image-rendering: crisp-edges; image-rendering: pixelated; }
+
+  /* Os botões são desenhados no canvas; aqui ficam só as áreas de toque, clique e foco */
+  #overlay button {
+    position: absolute; padding: 0; border: 0; border-radius: 6px; background: transparent; color: transparent;
+    font-size: 0; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  #overlay button:focus-visible { outline: 2px solid #ffd24a; outline-offset: 2px; }
+  #overlay button[aria-disabled="true"] { cursor: default; }
+
+  #edit-error { position: fixed; inset: auto 0 0; margin: 0; padding: 12px; background: #231a2b; color: #ffd24a; white-space: pre-wrap; }
+  #edit-error[hidden] { display: none; }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" width="640" height="360" role="img"
+    aria-label="Tatu no Corre: um tatu-bola foge da queimada. As setas para os lados andam, espaço pula, seta para baixo rola."></canvas>
+  <div id="overlay"></div>
+</main>
+<p id="announcer" class="sr-only" aria-live="polite"></p>
+<noscript>Este jogo precisa de JavaScript ligado no navegador. This game needs JavaScript.</noscript>
+<pre id="edit-error" hidden></pre>
+
+<script>
+  // Se uma edição quebrar o jogo, mostra o erro na página em vez de deixar a tela preta. Com o jogo já aberto, o tropeço de um quadro
+  // só fica à vista o tempo de ler, porque ele segue andando por baixo
+  {
+    let hiding = 0;
+    window.addEventListener('error', ({ message, lineno }) => {
+      const box = document.getElementById('edit-error');
+      box.hidden = false;
+      box.textContent = `O jogo parou: ${message} (linha ${lineno})`;
+      clearTimeout(hiding);
+      if (document.getElementById('overlay').children.length > 0) hiding = setTimeout(() => { box.hidden = true; }, 8000);
+    });
+  }
+</script>
+
+<script>
+'use strict';
+
+/* =====================================================================================================
+   TATU NO CORRE
+   A queimada vem vindo e um tatu-bola foge por dez lugares, do campo aberto ao vulcão, até chegar ao Refúgio.
+   Cada fase tem o seu mapa, com mais de um caminho até o abrigo e três ovos escondidos: explorar custa tempo, e o fogo
+   não espera. Tropeçar não acaba com a fuga, mas deixa o fogo chegar mais perto.
+   Personagens, cenários, sons, código e as letras latinas, gregas e cirílicas foram feitos para este jogo; as letras japonesas,
+   coreanas e chinesas são da Fusion Pixel Font, com a licença junto delas. Nada é carregado de fora.
+
+   Mapa do arquivo:
+     1. Configuração ........ velocidade, gravidade, fogo, dificuldade, efeitos
+     2. Paleta .............. todas as cores, em 4 horas do dia
+     3. Sprites ............. desenhos em matriz de letras: tatu, bichos, obstáculos, roupas e telas
+     4. Fonte e ícones ...... letras, letreiro, teclas e botões
+     5. Áudio ............... efeitos 8-bit, estalar do fogo e música com Web Audio
+     6. Tela ................ imagem em baixa resolução e escala
+     7. Cenário ............. céu e camadas em paralaxe; depois, o visual de cada fase (BIOMA_...)
+     8. Mapas ............... chão, grutas, plataformas, água e segredos; depois, a ficha de cada fase (FASE_...)
+     9. Entidades ........... tatu, obstáculos, bichos, engenhocas e partículas
+    10. Física e colisão .... correr, rolar, pular, escalar, nadar e cavar
+    11. Regras do jogo ...... fogo, ovos, abrigo, habilidades, conquistas, recordes, estados
+    12. Desenho e interface . terreno, tatu, placar e menus
+    13. Controles ........... teclado, mouse e toque
+    14. Laço principal
+   ===================================================================================================== */
+
+
