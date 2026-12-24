@@ -45,7 +45,7 @@ const terrain = (points, extra) => {
   return g.groundOf({ map, opened: {}, signals: {}, time: 0 }, []);
 };
 // Roda "seconds" de física. "keys" diz os comandos em cada instante; as teclas recém-apertadas saem da comparação com o passo anterior
-const play = (ground, hero, seconds, keys, watch = () => {}) => {
+const play = (ground, hero, seconds, keys, watch = () => {}, abilities = skills) => {
   let state = { ...g.createHero(), ...hero },
     before = {};
   const events = [];
@@ -59,7 +59,7 @@ const play = (ground, hero, seconds, keys, watch = () => {}) => {
         rollHeld: Boolean(now.roll),
         rollPressed: Boolean(now.roll && !before.roll),
       };
-    const next = g.stepHero(state, input, ground, skills, DT);
+    const next = g.stepHero(state, input, ground, abilities, DT);
     state = next.hero;
     before = now;
     events.push(...next.events.map((e) => ({ ...e, t })));
@@ -181,6 +181,36 @@ test('degrau baixo não atrapalha e ladeira suave não vira parede', () => {
   );
   assert.ok(hill.hero.x > 1200, `x=${hill.hero.x}`);
   assert.ok(!hill.had('climb') && !hill.had('thud'));
+});
+test('no plano, tocar em rolar sem parar rende quase o mesmo que correr', () => {
+  const ground = terrain([
+    [0, 0],
+    [9000, 0],
+  ]);
+  for (const abilities of [skills, g.abilitiesFrom({ pace: 5, burst: 5, leap: 5, shell: 5, nose: 5 })]) {
+    const reach = (keys) => play(ground, { x: 100 }, 12, keys, undefined, abilities).hero.x - 100, run = reach({ right: 1 });
+    for (const every of [0.1, 0.2, 0.33, 0.5, 1, 1.5]) {
+      const tapped = reach((t) => ({ right: 1, roll: t > 0.5 && t % every < 0.02 }));
+      assert.ok(tapped < run * 1.04, `um toque a cada ${every} s: ${Math.round(tapped)} px, e correndo são ${Math.round(run)}`);
+    }
+  }
+});
+test('quem se enrola correndo ganha um empurrão, e só volta a ganhar outro depois de um respiro', () => {
+  const ground = terrain([
+    [0, 0],
+    [9000, 0],
+  ]);
+  // A velocidade logo antes e logo depois de cada toque em rolar, nestes instantes
+  const gains = (times, vx = g.CONFIG.run.speed) => {
+    const speeds = [];
+    play(ground, { x: 100, vx }, times.at(-1) + 0.2, (t) => ({ right: 1, roll: times.some((at) => t >= at && t < at + 0.03) }), (hero, t) => speeds.push([t, hero.vx]));
+    const speedAt = (time) => speeds.find(([t]) => t >= time)[1];
+    return times.map((at) => Math.round(speedAt(at + 0.02) - speedAt(at - 0.02)));
+  };
+  const [first, soon, later] = gains([0.5, 1, 2.6]);
+  assert.ok(first > 30 && later > 30, `empurrões de ${first} e ${later} px/s`);
+  assert.ok(soon <= 0, `meio segundo depois: ${soon} px/s`);
+  assert.ok(gains([0.1], 500)[0] <= 0, 'quem já vem mais rápido que a corrida não ganha nada');
 });
 test('correndo, os pés acompanham a descida; rolando, a bola decola da crista e ganha velocidade', () => {
   const ground = terrain([

@@ -28,6 +28,7 @@ const createHero = () => ({
   spin: 0, // quadro do giro da bola (com fração)
   stumble: 0, // tempo restante capotando
   immune: 0, // tempo restante sem poder tropeçar de novo
+  winded: 0, // tempo restante sem ganhar outro empurrão ao se enrolar
   chances: 0, // ovos de ema guardados: cada um livra do fogo uma vez
   spared: 0, // tempo restante a salvo da lava que sobe, depois de uma segunda chance
   ride: null, // levado por uma engenhoca, como um vagonete: { pose: o desenho dele, toward: para que lado vão }

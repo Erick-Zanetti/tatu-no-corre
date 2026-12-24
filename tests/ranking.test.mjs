@@ -282,6 +282,6 @@ describe('o desafio', () => {
       trail.map(({ x, y }) => [x, y]),
       lived.map(({ x, y }) => [x, y]),
     );
-    assert.equal(r.trailOfTape('1.campo.x', r.run('view')), null);
+    assert.equal(r.trailOfTape(text.replace('.campo.', '.x.'), r.run('view')), null);
   });
 });

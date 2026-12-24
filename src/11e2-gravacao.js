@@ -5,7 +5,7 @@
 // mudaram, e o que está em curso.
 
 const TAPE = deepFreeze({
-  version: '1',
+  version: '2',   // sobe quando a física ou os mapas mudam: a fita gravada antes não se repetiria igual
   mark: '.',      // separa as partes do texto
   longest: 9000,  // trechos; fuga com mais do que isto não se guarda
   farthest: 200000, // passos: quase meia hora

@@ -32,7 +32,8 @@ const CONFIG = deepFreeze({
   roll: {
     slopeBoost: 1150,       // aceleração rolando numa ladeira de 45 graus
     drag: 62,               // freio rolando no plano
-    kick: 40,               // empurrão de quem se enrola correndo
+    kick: 40,               // empurrão de quem se enrola correndo: leva no máximo até isto acima do que ele corre ali
+    rest: 1.2,              // respiro, em segundos, até ele poder ganhar outro empurrão
     push: 420, crawl: 105,  // enrolado e parado, a seta ainda o empurra até esta velocidade: é como se passa em buraco baixo
     smashSpeed: 215,        // a partir desta velocidade a bola quebra cupinzeiro e parede rachada
     shortest: 0.3,          // um toque rápido em rolar vale pelo menos este tempo

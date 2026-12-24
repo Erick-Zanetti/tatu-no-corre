@@ -87,12 +87,18 @@ const canClimb = (wall, y) => wall && MATERIALS[wall.kind].climb && wall.base <=
 
 // --- Velocidades -------------------------------------------------------------------------------------
 
-// Correndo, a seta manda: a subida freia, a descida ajuda, e o embalo da ladeira se perde aos poucos
+// O mais depressa que ele corre para este lado nesta ladeira: a subida freia, e a descida ajuda
+const runTop = (side, slope, abilities) => {
+  const { speed, uphill, downhill } = CONFIG.run, rise = clamp(slope * side, -1, 1);
+  return speed * abilities.pace * (1 - rise * (rise > 0 ? uphill : downhill));
+};
+
+// Correndo, a seta manda, e o embalo da ladeira se perde aos poucos
 const runSpeed = (vx, move, slope, abilities, dt) => {
-  const { speed, acceleration, turning, friction, coasting, uphill, downhill } = CONFIG.run;
+  const { acceleration, turning, friction, coasting } = CONFIG.run;
   if (!move) return approach(vx, 0, friction * dt);
   if (vx * move < 0) return approach(vx, 0, turning * dt);
-  const rise = clamp(slope * move, -1, 1), top = speed * abilities.pace * (1 - rise * (rise > 0 ? uphill : downhill));
+  const top = runTop(move, slope, abilities);
   return approach(vx, move * top, (Math.abs(vx) > top ? coasting : acceleration * abilities.acceleration) * dt);
 };
 
@@ -103,12 +109,19 @@ const rollSpeed = (vx, move, slope, dt) => {
   return approach(pushed - (slope / (1 + slope * slope)) * slopeBoost * dt, 0, drag * dt);
 };
 
-// No chão, conforme ele está: capotando, correndo ou rolando. Quem se enrola correndo ganha um empurrão
+// Quem se enrola correndo ganha um empurrão. Ele leva só até um pouco acima do que se corre ali e pede um respiro até o próximo: sem
+// isso, tocar em rolar sem parar somaria empurrões até o teto da velocidade
+const kicked = (hero, slope, abilities) => {
+  const side = Math.sign(hero.vx), speed = Math.abs(hero.vx), { kick, rest } = CONFIG.roll;
+  if (hero.rolling || hero.winded > 0 || speed <= 120) return hero;
+  return { ...hero, vx: side * Math.max(speed, Math.min(speed, runTop(side, slope, abilities)) + kick), winded: rest };
+};
+
+// No chão, conforme ele está: capotando, correndo ou rolando
 const groundSpeed = (hero, move, slope, rolling, abilities, dt) => {
   if (hero.stumble > 0) return approach(hero.vx, 0, CONFIG.run.friction * 0.3 * dt);
   if (!rolling) return runSpeed(hero.vx, move, slope, abilities, dt);
-  const isTucking = !hero.rolling && Math.abs(hero.vx) > 120;
-  return rollSpeed(hero.vx, move, slope, dt) + (isTucking ? Math.sign(hero.vx) * CONFIG.roll.kick : 0);
+  return rollSpeed(hero.vx, move, slope, dt);
 };
 
 const airSpeed = (vx, move, abilities, dt) => {
@@ -148,13 +161,14 @@ const stepOnGround = (hero, input, ground, abilities, dt) => {
   const { rebound, smashSpeed } = CONFIG.roll, { topSpeed } = CONFIG.run, isFalling = hero.stumble > 0;
   const slope = slopeAt(ground, hero.x, hero.y);
   const rolling = !isFalling && (input.rollHeld || hero.rollHold > 0 || isCramped(ground, hero));
-  const vx = clamp(groundSpeed(hero, input.move, slope, rolling, abilities, dt), -topSpeed, topSpeed);
+  const pushed = rolling ? kicked(hero, slope, abilities) : hero;
+  const vx = clamp(groundSpeed(pushed, input.move, slope, rolling, abilities, dt), -topSpeed, topSpeed);
   const carrier = ground.solids.find((solid) => covers(solid, hero.x) && Math.abs(solid.top - hero.y) < 4);
   const { x, y, wall, floor } = walk(ground, hero, (vx + (carrier?.vx ?? 0)) * dt, rolling ? BODY.curled : BODY.tall);
 
   const stride = Math.abs(vx) < 12 ? 0 : hero.stride + clamp(Math.abs(vx) / 13, 5, 26) * dt, spin = hero.spin + (vx / 17) * dt;
   const moved = {
-    ...hero, x, vx, rolling, stride, spin, fastFalling: false, digging: 0, coyote: CONFIG.jump.coyote,
+    ...pushed, x, vx, rolling, stride, spin, fastFalling: false, digging: 0, coyote: CONFIG.jump.coyote,
     facing: isFalling || !input.move ? hero.facing : input.move, rollTime: rolling ? hero.rollTime + dt : 0,
   };
   const events = [
@@ -356,6 +370,7 @@ const tickTimers = (hero, input, dt) => ({
   lock: Math.max(0, hero.lock - dt),
   drop: Math.max(0, hero.drop - dt),
   rollHold: input.rollPressed ? CONFIG.roll.shortest : Math.max(0, hero.rollHold - dt),
+  winded: Math.max(0, hero.winded - dt),
 });
 
 // No trecho deste líquido, acima do leito dele. Se está dentro, é a altura da tona que diz
