@@ -660,8 +660,9 @@ const drawWorld = (frame, { view, scenery, game, clock }) => {
 
   drawBackdrop(frame, { view, scenery, game, shake, camera });
   const farEdge = Math.min(edge, Math.round(edge * 0.55 + frame.width * 0.04)); // ao longe o fogo parece mais lento
-  const { chase = drawFire, farChase = drawFarFire, behind, air, fireflies } = level.biome;
-  if (isRunning && farEdge > -40) farChase(frame, { time, edge: farEdge, baseY: view.groundY + shake.y + Math.round(world.camera.y * 0.25) - 26, C: COLOR });
+  // "farReach": até onde, à frente da beirada, vai o desenho do que persegue o tatu ao longe
+  const { chase = drawFire, farChase = drawFarFire, farReach = 40, behind, air, fireflies } = level.biome;
+  if (isRunning && farEdge > -farReach) farChase(frame, { time, edge: farEdge, baseY: view.groundY + shake.y + Math.round(world.camera.y * 0.25) - 26, C: COLOR });
   if (fireflies !== false) drawFireflies(frame, view, game, night);
   behind?.(frame, stage);
 

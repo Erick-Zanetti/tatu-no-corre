@@ -313,7 +313,7 @@ const BIOMA_PINTURA = (() => {
       mound: [{ sprite: 'pinturaBolas', breakable: true }],
     },
     chase: (frame, sight) => ESQUECIMENTO_PINTURA.chase(frame, sight),
-    farChase: (frame, sight) => ESQUECIMENTO_PINTURA.farChase(frame, sight),
+    farChase: (frame, sight) => ESQUECIMENTO_PINTURA.farChase(frame, sight), farReach: 270,
     behind: undefined, air: (frame, stage) => ESQUECIMENTO_PINTURA.air(frame, stage),
     paintNext: () => ESQUECIMENTO_PINTURA.paintNext(),
   });

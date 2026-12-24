@@ -22858,6 +22858,7 @@ const present = ({ frame, image, rgba }) => {
      water ..... a água do jeito dele: { body, veil }, duas funções (tela, palco) no lugar da pintura comum. "body" pinta o corpo dela,
                    atrás do terreno; "veil", o véu por cima do que está dentro. Para fase em que ela ocupa a tela inteira
      chase, farChase ... desenham a ameaça que vem atrás, de perto e ao longe, no lugar da queimada (veja drawFire e drawFarFire)
+     farReach .. até quantos px à frente da beirada vai o desenho de farChase (sem isto, 40): é o que o faz entrar na tela aos poucos
    ===================================================================================================== */
 
 // GROUND_LINE é a linha do chão dentro do desenho da terra; acima dela ficam só as pontas do capim
@@ -47008,7 +47009,7 @@ const BIOMA_PINTURA = (() => {
       mound: [{ sprite: 'pinturaBolas', breakable: true }],
     },
     chase: (frame, sight) => ESQUECIMENTO_PINTURA.chase(frame, sight),
-    farChase: (frame, sight) => ESQUECIMENTO_PINTURA.farChase(frame, sight),
+    farChase: (frame, sight) => ESQUECIMENTO_PINTURA.farChase(frame, sight), farReach: 270,
     behind: undefined, air: (frame, stage) => ESQUECIMENTO_PINTURA.air(frame, stage),
     paintNext: () => ESQUECIMENTO_PINTURA.paintNext(),
   });
@@ -48796,7 +48797,7 @@ const ESQUECIMENTO_PINTURA = (() => {
   };
   // Ao longe: as pinturas do fundo se apagam antes, em pontilhado, como tinta raspada a pincel seco: cada faixa de linhas vai até um
   // ponto diferente, para a beirada nunca ser uma linha reta
-  const FADE = { reach: 270, slope: 15 };
+  const FADE = { reach: BIOMA_PINTURA.farReach, slope: 15 };
   const farChase = (frame, { edge }) => {
     const { width, height, pixels } = frame;
     for (let row = 0; row < height; row++) {
@@ -65087,8 +65088,9 @@ const drawWorld = (frame, { view, scenery, game, clock }) => {
 
   drawBackdrop(frame, { view, scenery, game, shake, camera });
   const farEdge = Math.min(edge, Math.round(edge * 0.55 + frame.width * 0.04)); // ao longe o fogo parece mais lento
-  const { chase = drawFire, farChase = drawFarFire, behind, air, fireflies } = level.biome;
-  if (isRunning && farEdge > -40) farChase(frame, { time, edge: farEdge, baseY: view.groundY + shake.y + Math.round(world.camera.y * 0.25) - 26, C: COLOR });
+  // "farReach": até onde, à frente da beirada, vai o desenho do que persegue o tatu ao longe
+  const { chase = drawFire, farChase = drawFarFire, farReach = 40, behind, air, fireflies } = level.biome;
+  if (isRunning && farEdge > -farReach) farChase(frame, { time, edge: farEdge, baseY: view.groundY + shake.y + Math.round(world.camera.y * 0.25) - 26, C: COLOR });
   if (fireflies !== false) drawFireflies(frame, view, game, night);
   behind?.(frame, stage);
 

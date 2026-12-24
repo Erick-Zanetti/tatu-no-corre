@@ -123,7 +123,7 @@ const ESQUECIMENTO_PINTURA = (() => {
   };
   // Ao longe: as pinturas do fundo se apagam antes, em pontilhado, como tinta raspada a pincel seco: cada faixa de linhas vai até um
   // ponto diferente, para a beirada nunca ser uma linha reta
-  const FADE = { reach: 270, slope: 15 };
+  const FADE = { reach: BIOMA_PINTURA.farReach, slope: 15 };
   const farChase = (frame, { edge }) => {
     const { width, height, pixels } = frame;
     for (let row = 0; row < height; row++) {

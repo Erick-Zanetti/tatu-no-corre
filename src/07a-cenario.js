@@ -29,6 +29,7 @@
      water ..... a água do jeito dele: { body, veil }, duas funções (tela, palco) no lugar da pintura comum. "body" pinta o corpo dela,
                    atrás do terreno; "veil", o véu por cima do que está dentro. Para fase em que ela ocupa a tela inteira
      chase, farChase ... desenham a ameaça que vem atrás, de perto e ao longe, no lugar da queimada (veja drawFire e drawFarFire)
+     farReach .. até quantos px à frente da beirada vai o desenho de farChase (sem isto, 40): é o que o faz entrar na tela aos poucos
    ===================================================================================================== */
 
 // GROUND_LINE é a linha do chão dentro do desenho da terra; acima dela ficam só as pontas do capim

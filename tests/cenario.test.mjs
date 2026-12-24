@@ -36,6 +36,34 @@ describe('fase aberta antes de as pinturas ficarem prontas', () => {
   );
 });
 
+describe('o fogo entra na tela aos poucos, de perto e de longe', () => {
+  const MOST = 2000; // pontos da tela que podem mudar de cor quando a beirada dele anda 4 px
+  const { run } = boot(SCREENS.desktop),
+    ids = JSON.parse(
+      run("JSON.stringify(EGG_STAGES.filter(({ id, biome }) => id === 'campo' || biome.chase || biome.farChase).map(({ id }) => id))"),
+    );
+  for (const id of ids)
+    test(id, () => {
+      const steps = JSON.parse(
+        run(`(() => {
+        game = startRun(createGame(view, EMPTY_PROFILE), view, stageIndex('${id}')); syncScenery(); while (paintNextPicture(game.world.level.biome));
+        const { world } = game, { start, exit } = world.level, x = Math.round((start.x + exit.x) / 2), hero = { ...createHero(), x, y: floorAt(world.ground, x, Infinity) };
+        game = { ...game, time: 40, world: { ...world, started: true, hero, camera: createCamera(hero, view, world.map) } };
+        const { frame } = display, paint = (edge) => {
+          game = { ...game, world: { ...game.world, fire: { x: game.world.camera.left + edge } } };
+          drawWorld(frame, { view, scenery, game, clock: 0 });
+          return frame.pixels.slice();
+        };
+        const bare = paint(-5000), list = [];
+        for (let edge = -300; edge <= -20; edge += 4) list.push([edge, paint(edge).reduce((sum, color, i) => sum + (color !== bare[i] ? 1 : 0), 0)]);
+        return JSON.stringify(list);
+      })()`),
+      );
+      const [edge, jump] = steps.slice(1).map(([at, count], i) => [at, count - steps[i][1]]).reduce((most, one) => (one[1] > most[1] ? one : most));
+      assert.ok(jump < MOST, `com a beirada em ${edge}, ${jump} pontos mudam de uma vez`);
+    });
+});
+
 describe('remendos (paredes rachadas, terra fofa e fachadas)', () => {
   const { run } = boot(SCREENS.desktop),
     ids = JSON.parse(run('JSON.stringify(STAGES.map(({ id }) => id))')),
