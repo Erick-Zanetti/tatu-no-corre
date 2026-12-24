@@ -50,7 +50,8 @@ const ARRIVAL = (() => {
     [CUES.douse, () => signal('brasa', { name: 'gush', form: 'vapor', at: EMBER })],
     [CUES.title, () => signal('titulo', 'haven')],
   ];
-  // Mais um pouco da cena: { game, events }. No fim ela some, e uma tarja conta dos ovos que ainda esperam
+  // Mais um pouco da cena: { game, events }. No fim ela some, um aviso conta que o mundo vira, e depois dele uma tarja conta dos ovos que
+  // ainda esperam
   const step = (game, dt) => {
     const { scene, world: { hero } } = game, age = scene.age + dt, next = { ...scene, age }, isLast = age >= scene.end + CUES.leave;
     const looksBack = ([from, to]) => age > from && age < to, isMeeting = FILA_REFUGIO.isOut(game.world.items) && looksBack(CUES.meet);
@@ -58,7 +59,7 @@ const ARRIVAL = (() => {
     const rung = isSkipped(scene) ? [] : SOUNDS.filter(([at]) => scene.age < at && age >= at).map(([, cue]) => cue());
     const isNews = isFree(next) && !scene.isTold; // acabou ou foi pulada: o progresso guarda que ele já chegou
     return {
-      events: isNews ? [...rung, { type: 'arrived' }] : rung,
+      events: [...rung, ...(isNews ? [{ type: 'arrived' }] : []), ...(isLast ? [{ type: 'turnable' }] : [])],
       game: {
         ...game, scene: isLast ? null : { ...next, isTold: isFree(next) },
         world: isFree(next) ? game.world : { ...game.world, hero: { ...hero, facing: isGlancing ? -1 : 1 } },

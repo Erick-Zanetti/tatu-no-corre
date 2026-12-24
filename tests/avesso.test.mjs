@@ -212,4 +212,27 @@ describe('o que se ganha', () => {
     assert.ok(visit({ arrived: false }));
     assert.ok(!visit({}));
   });
+  for (const isSkipped of [false, true])
+    test(`esse aviso aparece quando a cena da chegada ${isSkipped ? 'é pulada' : 'acaba'}, com o som dele, e fica o bastante para se ler`, () => {
+      const done = play('desktop').run('ACHIEVEMENTS.map(({ id }) => id)'), // sem conquista nova na fila dos avisos
+        p = play('desktop', { profile: veteran({ arrived: false, done: [...done] }) });
+      p.run('beginRun(10)');
+      p.pass(1);
+      p.sounds();
+      if (isSkipped) p.tap('Enter');
+      let shown = 0,
+        rang = null,
+        after = 0;
+      for (let t = 0; t < 26; t += 0.1) {
+        p.pass(0.1);
+        const { text, isBusy, tip } = p.run('({ text: game.effects.banner?.text, isBusy: Boolean(game.scene), tip: game.effects.tip?.text })');
+        const isSeen = text === 'O OUTRO LADO' && !isBusy;
+        if (p.sounds().includes('secret')) rang = isSeen;
+        if (isSeen) shown += 0.1;
+        else if (shown && tip) after += 0.1;
+      }
+      assert.equal(rang, true, 'o som toca com o aviso na tela');
+      assert.ok(shown > 4.5 && shown < 5.5, `${shown.toFixed(1)} s na tela`);
+      assert.ok(after > 3, `a tarja dos ovos vem depois, por ${after.toFixed(1)} s`);
+    });
 });

@@ -55,10 +55,8 @@ const react = (event) => {
 
 // Viu a chegada ao refúgio: dali em diante, entra nele direto
 const rememberArrival = () => {
-  const isFirst = !game.profile.arrived;
   game = { ...game, profile: { ...game.profile, arrived: true, homed: FILA_REFUGIO.homedOf(game.profile) } };
   saveProfile(game.profile);
-  if (isFirst) react({ type: 'turnable' });
 };
 
 // Outra aba salvou o progresso: esta passa a contar com ele, senão o apagaria ao salvar o dela
