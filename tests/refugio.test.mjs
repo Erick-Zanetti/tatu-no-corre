@@ -203,6 +203,38 @@ describe('o vale cresce com os ovos', () => {
     );
     assert.deepEqual(tunes, [null, 'ciranda', null]);
   });
+
+  test('os filhotes só saem dos ninhos quando a ciranda chama, e voltam quando ela acaba', () => {
+    context.__profile = profileOf(firstEggs(30), { arrived: true, homed: firstEggs(30) });
+    // Que parte dos ninhos em volta do tatu fica vazia, no pior momento e no fim, com ele indo a esta velocidade por este tempo. Os de
+    // longe, fora da tela, esperam ele chegar perto
+    const [passing, called, dancing, home] = plain(
+      run(`(() => {
+      const dt = CONFIG.time.step, emptyIn = ({ hero, items }) => {
+        const around = items.filter(({ dances, x }) => dances && Math.abs(x - hero.x) < 900);
+        return around.filter(({ absent }) => absent > 0.5).length / around.length;
+      };
+      const spend = (from, { x, speed = 0, seconds }) => {
+        let next = from, most = 0;
+        for (let t = 0; t < seconds; t += dt) {
+          const at = x + speed * t;
+          next = stepWorld({ ...next, hero: { ...next.hero, x: at, y: floorAt(next.ground, at, 70), vx: speed, vy: 0 } }, STILL, view, dt).world;
+          most = Math.max(most, emptyIn(next));
+        }
+        return [next, most, emptyIn(next)];
+      };
+      const world = freshWorld(__profile, LEVELS.length, view), [passed, passing] = spend(world, { x: 1500, speed: 290, seconds: 2 });
+      const [stopped, , called] = spend(passed, { x: 1716, seconds: 4 });
+      const [walked, , dancing] = spend(stopped, { x: 1716, speed: 60, seconds: 3 });
+      const [, , home] = spend(walked, { x: 2300, seconds: 5 });
+      return [passing, called, dancing, home];
+    })()`),
+    );
+    assert.equal(passing, 0, 'quem passa correndo não esvazia ninho nenhum');
+    assert.equal(called, 1, 'quem para embaixo da árvore chama todos');
+    assert.equal(dancing, 1, 'andando na roda, com ela ainda dançando, ninguém aparece também no ninho');
+    assert.equal(home, 0, 'acabou a ciranda, todos voltam');
+  });
 });
 
 describe('a chegada', () => {

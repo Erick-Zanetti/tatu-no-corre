@@ -45496,7 +45496,7 @@ const MORADORES_REFUGIO = (() => {
       const isNear = item.welcome > 0 || (abs(hero.x - home.x) < NEAR && abs(hero.y - item.height) < 90);
       const greets = isNear ? item.greets + dt : 0, welcome = max(0, item.welcome - dt);
       const looks = abs(far) < GAZE ? (far < 0 ? -1 : 1) : sin(age * 0.5 + home.x) > 0 ? 1 : -1, trip = TRIPS[item.habit];
-      const absent = clamp(item.absent + (item.dances && FESTA_REFUGIO.isAtRound(hero) ? dt * 2.5 : -dt * 0.4), 0, 1); // foi para a ciranda
+      const absent = clamp(item.absent + (item.dances && FESTA_REFUGIO.isCalling(items) ? dt * 2.5 : -dt * 0.4), 0, 1); // foi para a ciranda
       if (absent > 0.5) return { ...item, age, absent, greets: 0, kid: home, away: 0 };
       const next = { ...item, age, absent, greets, welcome, kid: home };
       if (!item.away) return { ...next, facing: looks, rest: item.rest - dt, away: item.rest < 0 && trip ? dt : 0 };
@@ -46154,6 +46154,8 @@ const FESTA_REFUGIO = (() => {
     bend: 10, turn: 0.07,      // a meia-volta nas pontas: a largura dela e que parte do caminho ela ocupa
   });
   const isAtRound = (hero) => abs(hero.x - ROUND.x) < ROUND.near && hero.grounded && hero.y < 60;
+  // A roda só chama quem está nos ninhos depois que o tatu para: quem passa correndo não tira ninguém de casa
+  const isCalling = (items) => items.some(({ kids, stay }) => kids && stay > ROUND.wait);
   const stepRound = (item, { hero }, dt) => {
     const isStill = isAtRound(hero) && abs(hero.vx) < 60, isClose = abs(hero.x - ROUND.x) < ROUND.reach + 60;
     const stay = isStill ? item.stay + dt : isClose && item.joined > 0.5 ? item.stay : 0; // ele pode dançar junto
@@ -46326,7 +46328,7 @@ const FESTA_REFUGIO = (() => {
   };
 
   return {
-    isAtRound, jumpAt, drawNotes, drawFlock, drawPetals, skins: { refugioCristal: drawCrystals },
+    isCalling, jumpAt, drawNotes, drawFlock, drawPetals, skins: { refugioCristal: drawCrystals },
     gadgets: {
       refugioFlores, refugioBorboletas, refugioPassaro, refugioVagalumes, refugioCiranda, refugioBicho, refugioBanco, refugioSabia
     },

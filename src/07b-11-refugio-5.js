@@ -146,7 +146,7 @@ const MORADORES_REFUGIO = (() => {
       const isNear = item.welcome > 0 || (abs(hero.x - home.x) < NEAR && abs(hero.y - item.height) < 90);
       const greets = isNear ? item.greets + dt : 0, welcome = max(0, item.welcome - dt);
       const looks = abs(far) < GAZE ? (far < 0 ? -1 : 1) : sin(age * 0.5 + home.x) > 0 ? 1 : -1, trip = TRIPS[item.habit];
-      const absent = clamp(item.absent + (item.dances && FESTA_REFUGIO.isAtRound(hero) ? dt * 2.5 : -dt * 0.4), 0, 1); // foi para a ciranda
+      const absent = clamp(item.absent + (item.dances && FESTA_REFUGIO.isCalling(items) ? dt * 2.5 : -dt * 0.4), 0, 1); // foi para a ciranda
       if (absent > 0.5) return { ...item, age, absent, greets: 0, kid: home, away: 0 };
       const next = { ...item, age, absent, greets, welcome, kid: home };
       if (!item.away) return { ...next, facing: looks, rest: item.rest - dt, away: item.rest < 0 && trip ? dt : 0 };

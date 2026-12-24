@@ -211,6 +211,8 @@ const FESTA_REFUGIO = (() => {
     bend: 10, turn: 0.07,      // a meia-volta nas pontas: a largura dela e que parte do caminho ela ocupa
   });
   const isAtRound = (hero) => abs(hero.x - ROUND.x) < ROUND.near && hero.grounded && hero.y < 60;
+  // A roda só chama quem está nos ninhos depois que o tatu para: quem passa correndo não tira ninguém de casa
+  const isCalling = (items) => items.some(({ kids, stay }) => kids && stay > ROUND.wait);
   const stepRound = (item, { hero }, dt) => {
     const isStill = isAtRound(hero) && abs(hero.vx) < 60, isClose = abs(hero.x - ROUND.x) < ROUND.reach + 60;
     const stay = isStill ? item.stay + dt : isClose && item.joined > 0.5 ? item.stay : 0; // ele pode dançar junto
@@ -383,7 +385,7 @@ const FESTA_REFUGIO = (() => {
   };
 
   return {
-    isAtRound, jumpAt, drawNotes, drawFlock, drawPetals, skins: { refugioCristal: drawCrystals },
+    isCalling, jumpAt, drawNotes, drawFlock, drawPetals, skins: { refugioCristal: drawCrystals },
     gadgets: {
       refugioFlores, refugioBorboletas, refugioPassaro, refugioVagalumes, refugioCiranda, refugioBicho, refugioBanco, refugioSabia
     },
